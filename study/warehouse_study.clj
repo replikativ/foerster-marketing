@@ -9,7 +9,7 @@
   Reads the saved Foerster posterior of the calibrated case and the warehouse
   scenario (study/warehouse_check.py generates it), then runs the decision in
   `kettle-and-pine.warehouse`: allocation and demand paths per budget,
-  SMC capacity inference (seeds 17, 31, 73; 4,000 particles) and 4,000
+  SMC capacity inference (seeds 17, 31, 73; 12,000 particles) and 4,000
   paired simulations per warehouse state (seed 101). Writes report.json and
   runs.json to <out-dir>; study/warehouse_check.py checks them independently."
   (:refer-clojure :exclude [run!])

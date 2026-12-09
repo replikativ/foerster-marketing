@@ -44,9 +44,10 @@ The minimum is where the information comes from.
 In a week with spare capacity, shipments equal arrivals and say nothing about $C$; in a backlogged week they measure it.
 The same reports would mean something different if the backlog were ignored, which is why the inference starts from the warehouse's actual state.
 
-The model is written as ordinary Clojure: a Spindel `spin` that calls `sample`, `observe` and `ship-week!`, which updates a Spindel atom holding the warehouse.
-Foerster runs SMC over it with `:world-policy :fork`, so each of the 4,000 particles executes `ship-week!` in its own fork of the live warehouse, and the caller's atom is never changed.
+The model is written as ordinary Clojure: a Spindel `task` that calls `sample`, `observe` and `ship-week!`, which updates a Spindel atom holding the warehouse.
+Foerster runs SMC over it with `:world-policy :fork`, so each of the 12,000 particles executes `ship-week!` in its own fork of the live warehouse, and the caller's atom is never changed.
 SMC needs no gradients, so the same approach works for queues, discrete decisions and business rules that NUTS cannot handle.
+The 0.2 study uses 12,000 particles to keep the three seeded capacity estimates within the existing quadrature tolerance.
 This problem is small enough to check by grid quadrature, which `study/warehouse_check.py` does; the point of running it through Foerster is that the business logic does not have to be rewritten as a model graph.
 
 ## Deciding the budget

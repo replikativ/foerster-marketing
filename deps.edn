@@ -2,9 +2,9 @@
  :deps {org.apache.commons/commons-math3 {:mvn/version "3.6.1"}
         org.clojure/clojure {:mvn/version "1.12.1"}
         org.clojure/data.json {:mvn/version "2.5.1"}
-        org.replikativ/foerster {:mvn/version "0.1.137"}
+        org.replikativ/foerster {:mvn/version "0.2.142"}
         org.replikativ/raster {:mvn/version "0.2.1720"}
-        org.replikativ/foerster-raster {:mvn/version "0.1.14"}}
+        org.replikativ/foerster-raster {:mvn/version "0.1.15"}}
  :aliases
  {:jvm {:jvm-opts ["--enable-native-access=ALL-UNNAMED" "--add-modules=jdk.incubator.vector"
                    "-Xss4m" "-Xmx512m" "-XX:MaxMetaspaceSize=384m"
