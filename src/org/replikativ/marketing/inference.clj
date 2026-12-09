@@ -10,7 +10,7 @@
             [org.replikativ.foerster.core :as infer :refer [sample]]
             [org.replikativ.foerster.diagnostics :as diagnostics]
             [org.replikativ.foerster.measure :as measure]
-            [org.replikativ.spindel.core :as sp :refer [spin]])
+            [org.replikativ.spindel.core :as sp :refer [task]])
   (:import [java.lang.management ManagementFactory]
            [com.sun.management OperatingSystemMXBean]))
 
@@ -72,22 +72,23 @@
                   (integer? max-depth) (pos? max-depth)
                   (or (nil? timeout-ms) (and (number? timeout-ms) (pos? timeout-ms))) (#{:aot :runtime} gradient-backend))
      (throw (ex-info "Invalid sampler configuration" {})))
-   (let [root (sp/create-execution-context)
+   (let [root (sp/world)
          init (or init (model/initial-position model))
          cpu-started (cpu-nanos)
          started (System/nanoTime)
          task (future
-                (sp/with-context root
+                (sp/with-world root
                   (let [b (model/inference-block model gradient-backend)
                         prepared (System/nanoTime)
                         cpu-prepared (cpu-nanos)
-                        posterior @(infer/infer
-                                    (spin (let [theta (sample (block/block-dist b (:inputs model))
+                        model-task #(task (let [theta (sample (block/block-dist b (:inputs model))
                                                               :id :parameters :init init)]
                                             (block/constrain b theta)))
-                                    {:method :nuts :iterations (+ draws tune) :burn tune
-                                     :chains chains :seed seed :target-accept target-accept :max-depth max-depth
-                                     :metric metric :jitter jitter})
+                        posterior (sp/value
+                                   (infer/infer model-task
+                                                {:method :nuts :iterations (+ draws tune) :burn tune
+                                                 :chains chains :seed seed :target-accept target-accept
+                                                 :max-depth max-depth :metric metric :jitter jitter}))
                         sampled (System/nanoTime)
                         cpu-sampled (cpu-nanos)
                         _ (when-not (= seed (:seed posterior))
@@ -122,7 +123,8 @@
          result)
        (finally
          (future-cancel task)
-         (sp/stop-context! root))))))
+         (sp/release-world! root)
+         (sp/await-complete root))))))
 
 (def default-gates
   "Convergence gates used by `diagnostics-summary`: R-hat strictly below

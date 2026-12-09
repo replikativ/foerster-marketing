@@ -22,10 +22,7 @@
             [org.replikativ.foerster.effects :refer [sample observe]]
             [org.replikativ.foerster.measure :as m]
             [org.replikativ.marketing.decision :as decision]
-            [org.replikativ.spindel.atom :as sa]
-            [org.replikativ.spindel.core :as sp]
-            [org.replikativ.spindel.engine.context :as ctx]
-            [org.replikativ.spindel.spin.cps :refer [spin]]))
+            [org.replikativ.spindel.core :as sp :refer [task]]))
 
 ;; ---------------------------------------------------------------------------
 ;; The application: fulfilment and profit
@@ -106,7 +103,7 @@
 ;; 2. Capacity from recent shipments
 
 (defn capacity-model [warehouse weeks {:keys [prior-mean prior-sd weekly-sd report-sd]} cancel]
-  (spin
+  (task
    (let [reduced (sample (normal prior-mean prior-sd) :id :reduced-capacity)]
      (doseq [{:keys [week reported-shipped] :as w} weeks]
        (let [capacity (sample (normal reduced weekly-sd) :id [:capacity week])
@@ -130,21 +127,22 @@
      :mcse (/ sd (Math/sqrt (min ess unique)))}))
 
 (defn- infer-capacity [scenario seed particles]
-  (let [world (sp/create-execution-context)
+  (let [world (sp/world)
         start {:backlog (get-in scenario [:disruption-start :backlog]) :log []}
         cancel (get-in scenario [:economics :weekly-cancellation-rate])]
     (try
-      (sp/with-context world
-        (let [warehouse (sa/atom start)
-              posterior @(infer/smc-infer (capacity-model warehouse (:disruption-weeks scenario)
-                                                          (:capacity scenario) cancel)
-                                          particles {:world-policy :fork :seed seed})
+      (sp/with-world world
+        (let [warehouse (sp/atom start)
+              model #(capacity-model warehouse (:disruption-weeks scenario) (:capacity scenario) cancel)
+              posterior (sp/value (infer/smc-infer model particles {:world-policy :fork :seed seed}))
               result (weighted posterior)]
           (when-not (= start @warehouse) (throw (ex-info "Inference changed the caller's warehouse" {})))
           (when-not (every? #(= 3 (count (get-in % [:warehouse :log]))) (:values result))
             (throw (ex-info "Invalid particle history" {})))
           (assoc result :seed seed :caller-unchanged true)))
-      (finally (ctx/stop-context! world)))))
+      (finally
+        (sp/release-world! world)
+        (sp/await-complete world)))))
 
 ;; ---------------------------------------------------------------------------
 ;; 3. Budgets against the live warehouse
@@ -164,7 +162,7 @@
 (defn decision-model [warehouse start {normal-capacity :normal
                                        :keys [capacity-values capacity-weights reduced-weeks weekly-sd
                                               paths budgets economics campaign-weeks]}]
-  (spin
+  (task
    (let [i (sample (discrete capacity-weights) :id :capacity-particle)
          reduced (nth capacity-values i)
          draw (sample (discrete (vec (repeat (count (first paths)) 1.0))) :id :demand-draw)
@@ -178,19 +176,20 @@
      {:draw draw :reduced-capacity reduced :capacities capacities :profits profits})))
 
 (defn- evaluate-state [state options runs seed]
-  (let [world (sp/create-execution-context)
+  (let [world (sp/world)
         start {:backlog (:start-backlog state) :log []}]
     (try
-      (sp/with-context world
-        (let [warehouse (sa/atom start)
-              measure @(infer/importance-sampling
-                        (decision-model warehouse start (assoc options :reduced-weeks (:reduced-weeks state)))
-                        runs {:world-policy :fork :seed seed})
+      (sp/with-world world
+        (let [warehouse (sp/atom start)
+              model #(decision-model warehouse start (assoc options :reduced-weeks (:reduced-weeks state)))
+              measure (sp/value (infer/importance-sampling model runs {:world-policy :fork :seed seed}))
               values (mapv m/get-value (m/get-contexts measure))]
           (when-not (= start @warehouse) (throw (ex-info "Decision runs changed the live warehouse" {})))
           (when-not (apply = (m/get-log-weights measure)) (throw (ex-info "Unexpected unequal weights" {})))
           values))
-      (finally (ctx/stop-context! world)))))
+      (finally
+        (sp/release-world! world)
+        (sp/await-complete world)))))
 
 (defn- state-report [state values budgets reference-budget]
   (let [k-ref (.indexOf ^java.util.List budgets reference-budget)
@@ -215,7 +214,7 @@
         budgets (mapv double (:budgets scenario))
         allocations (mapv #(allocation built posterior d %) budgets)
         paths (mapv #(revenue-paths built posterior d %) allocations)
-        capacity (mapv #(infer-capacity scenario % 4000) [17 31 73])
+        capacity (mapv #(infer-capacity scenario % 12000) [17 31 73])
         cap (first capacity)
         c (:capacity scenario)
         options {:capacity-values (:capacities cap) :capacity-weights (:weights cap)
